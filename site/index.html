@@ -175,6 +175,18 @@
     <p class="sub" id="subtitle">Loading&hellip;</p>
   </header>
 
+  <!-- Shown until the dataset arrives. Without it the page is a heading on
+       white for as long as the download takes, which reads as broken. -->
+  <div id="loading" class="card" style="text-align:center;padding:40px 18px">
+    <div style="font-size:15px;font-weight:600">Loading the 1976&ndash;present dataset</div>
+    <p class="note" style="margin:6px 0 16px">About half a megabyte. A moment on a slow connection.</p>
+    <div style="height:3px;background:var(--grid);border-radius:2px;overflow:hidden">
+      <div style="height:100%;width:38%;background:var(--series-cur);border-radius:2px;
+                  animation:slide 1.1s ease-in-out infinite"></div>
+    </div>
+  </div>
+  <style>@keyframes slide{0%{margin-left:-38%}100%{margin-left:100%}}</style>
+
   <div id="app" hidden>
 
     <!-- one filter row, scoping every chart and table below -->
@@ -679,6 +691,10 @@ function renderMethods() {
   <ul>${Object.entries(m.series).map(([k, v]) =>
       `<li><strong>${v.label}</strong>${k === S.series ? " (showing)" : ""} — ${v.note}</li>`
     ).join("")}</ul>
+  ${(m.notes && m.notes.length)
+    ? `<p><strong>From the most recent build:</strong></p><ul>`
+      + m.notes.map(n => `<li>${n}</li>`).join("") + `</ul>`
+    : ""}
   <p>SILO is a Queensland Treasury service providing Bureau observations with
      interpolated estimates where observations are missing, each value carrying a source
      code. Jeffrey, Carter, Moodie &amp; Beswick (2001),
@@ -782,6 +798,8 @@ function boot(data) {
   let t;
   window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(render, 120); });
 
+  const load = document.getElementById("loading");
+  if (load) load.remove();
   document.getElementById("app").hidden = false;
   render();
 }
@@ -791,6 +809,8 @@ fetch("data/seasons.json", { cache: "no-cache" })
   .then(boot)
   .catch(err => {
     document.getElementById("subtitle").textContent = "";
+    const load = document.getElementById("loading");
+    if (load) load.remove();
     const box = document.getElementById("error");
     box.hidden = false;
     box.innerHTML = `<strong>Could not load the dataset.</strong>`

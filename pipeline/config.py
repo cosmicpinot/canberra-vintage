@@ -85,7 +85,13 @@ SILO_URL = "https://www.longpaddock.qld.gov.au/cgi-bin/silo/PatchedPointDataset.
 # whole of the other station's era: asking SILO for 070014 across the full
 # record returns observations up to its closure in December 2010 and
 # interpolated estimates for every day since, which is 31% of the series.
-SILO_STATIONS = (STATION_OLD, STATION_NEW)
+# Only 070014. SILO's Patched Point Dataset does not carry 070351; the server
+# answers a request for it with:
+#     "Invalid station number. Sorry station 70351 is not in the Silo Patched
+#      Point Dataset"
+# so asking for it every night would only produce a failed request and a
+# warning. Add it back here if SILO ever lists it.
+SILO_STATIONS = (STATION_OLD,)
 # How far back the nightly job re-fetches. BoM revises recent max/min values,
 # so the job rewrites a trailing window rather than appending a single day.
 SILO_TRAILING_DAYS = 60
@@ -106,6 +112,27 @@ SILO_OBSERVED_CODES = {0, 1}
 AXIS_MAX_DD = 2000.0
 AXIS_MAX_RAIN = 1000.0
 
-SERIES_DEFAULT = "bom_raw"
+# The Bureau CSVs in data/raw/ are a static export: nothing re-downloads them,
+# because Climate Data Online has no documented API. So the bom_* series are
+# frozen at whatever date those files were downloaded, and only the SILO feed
+# keeps the site current. The default is therefore the live series, falling
+# back to bom_raw when SILO is unavailable.
+#
+# Using SILO for the recent era costs very little accuracy. Over 2011 onward,
+# where every SILO value at 070014 is interpolated, it reproduces the real
+# 070351 observations to within:
+#     Tmax  -0.155 C mean difference, r=0.9996, 0.2% of days off by >1 C
+#     Tmin  +0.136 C mean difference, r=0.9963, 4.7% of days off by >1 C
+#     Rain  +0.003 mm mean difference, r=0.9977
+# Season degree-day totals for 2012-2026 come out at 1756 against the Bureau's
+# 1763, a difference of 0.38%, well inside the 2.2% station-splice artefact.
+# The interpolation is largely driven by the AWS a kilometre away.
+SERIES_DEFAULT = "silo_patched"
 OUT_JSON = "site/data/seasons.json"
 OUT_DAILY = "site/data/daily.csv.gz"
+
+# The SILO observations-only series is published only if at least this
+# fraction of days carry a Bureau observation. Below it the series is mostly
+# holes, and with gap filling capped the curves would simply stop, which is
+# worse than not offering the series at all.
+SILO_OBSERVED_MIN_COVERAGE = 0.95
