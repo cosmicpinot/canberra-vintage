@@ -1,0 +1,98 @@
+"""
+Every definitional choice for the Canberra District vintage monitor lives here.
+
+Nothing in this file is derived. If a number on the website looks wrong, the
+cause is almost certainly one of these constants rather than the code.
+"""
+
+# ---------------------------------------------------------------- stations ---
+# 070014 CANBERRA AIRPORT COMPARISON   -35.30, 149.20, 578 m, 1939-01-01 .. 2010-12-01
+# 070351 CANBERRA AIRPORT              -35.31, 149.20, 577 m, 2008-01-01 .. present
+STATION_OLD = "070014"
+STATION_NEW = "070351"
+
+# Splice date. 070351 exists from 2008-01-01 but is ~73% empty in 2008
+# (266 of 366 days null for rainfall), so the splice is placed at 2009-01-01,
+# where 070351 has complete coverage and 070014 is complete up to it.
+# Measured effect: 13 missing rainfall days over seasons 1976-2027 at this cut,
+# against 279 at a 2008-01-01 cut.
+SPLICE_DATE = "2009-01-01"
+
+# ------------------------------------------------------------ degree days ---
+# Winkler index (Amerine & Winkler 1944, Hilgardia 15:493-675):
+#   dd = max(0, (tmax + tmin) / 2 - BASE_TEMP_C)
+BASE_TEMP_C = 10.0
+
+# Growing window for degree-day accumulation, inclusive at both ends.
+# Days outside it contribute zero. The window wraps the calendar year end.
+# NOTE: end is 30 May as specified, not 31 May. Change END_DAY to 31 if that
+# was a slip.
+GROW_START_MONTH, GROW_START_DAY = 9, 1    # 1 September
+GROW_END_MONTH, GROW_END_DAY = 5, 30       # 30 May
+
+# ---------------------------------------------------------------- seasons ---
+# A season runs 1 July (Y-1) .. 30 June (Y) and is labelled Y, matching
+# Australian vintage convention: 1 Jul 2026 .. 30 Jun 2027 is season 2027.
+SEASON_START_MONTH = 7
+FIRST_SEASON = 1976        # first vintage of interest
+# Last season is derived from the data, not fixed here.
+
+# Both accumulation curves are plotted across the whole season, 1 Jul .. 30 Jun.
+# The degree-day curve is therefore flat from 1 Jul to 31 Aug, rises from
+# 1 Sep to 30 May, and is flat again from 31 May to 30 Jun.
+
+# ------------------------------------------------------------- gap filling ---
+# Temperature: a run of missing days bounded by valid values on both sides is
+# filled with the mean of those two bounding values. Unbounded runs (at the
+# start or end of the record) stay missing.
+# Rainfall: missing days are filled with zero. Averaging across a gap would
+# invent rain during what are usually dry spells. Set to "bracket_mean" to use
+# the temperature rule instead.
+GAPFILL_TEMP = "bracket_mean"
+GAPFILL_RAIN = "zero"
+
+# ------------------------------------------------- station homogenisation ---
+# 070351 reads warmer by day and colder by night than 070014, which is the
+# signature of a different screen exposure rather than noise. Measured over
+# their overlap (n=798 Tmax, n=792 Tmin, r=0.9987 and 0.9969):
+#     Tmax  070351 - 070014 = +0.201 C   (median +0.200, sd 0.369)
+#     Tmin  070351 - 070014 = -0.519 C   (median -0.500, sd 0.466)
+# Net effect on mean temperature is -0.159 C, worth about 37 degree days per
+# season (2.2% of the 1675 DD mean), applied as a step at the splice.
+#
+# The "bom_homogenised" series shifts pre-splice 070014 values onto the
+# 070351 scale using per-calendar-month offsets computed from the overlap.
+# The newer station is the reference because it is the one that continues, so
+# recent seasons do not move as the record grows.
+# Rainfall is left alone: the overlap bias is +0.049 mm/day with a median of
+# zero, which is not distinguishable from noise over 790 days.
+HOMOGENISE_RAIN = False
+
+# -------------------------------------------------------------- SILO feed ---
+SILO_URL = "https://www.longpaddock.qld.gov.au/cgi-bin/silo/PatchedPointDataset.php"
+# Station whose location the continuous SILO series is taken at. 070014 gives
+# one fixed location for the whole record, with post-2010 values interpolated.
+SILO_STATION = STATION_OLD
+# How far back the nightly job re-fetches. BoM revises recent max/min values,
+# so the job rewrites a trailing window rather than appending a single day.
+SILO_TRAILING_DAYS = 60
+# Source codes that count as a Bureau observation rather than an estimate.
+# 0  = official observation as supplied by the Bureau of Meteorology
+# 1  = observation from a composite station
+# 23 = nearby station, data from BoM
+# Everything else (13, 15, 25, 26, 35, 75) is deaccumulated or interpolated.
+SILO_OBSERVED_CODES = {0, 1}
+
+# ---------------------------------------------------------------- outputs ---
+# Fixed y-axis tops, so the curves stay comparable as the comparison vintage
+# changes rather than the axis rescaling under them. Values above the top are
+# clipped in the plot; the direct label at the end of each line still shows the
+# true number, so nothing is hidden.
+# For reference, over 1976-2026 three seasons exceed 2000 DD (2019 at 2038,
+# 2016 at 2010, 2025 at 2002) and none exceeds 1000 mm (1989 is highest at 992).
+AXIS_MAX_DD = 2000.0
+AXIS_MAX_RAIN = 1000.0
+
+SERIES_DEFAULT = "bom_raw"
+OUT_JSON = "site/data/seasons.json"
+OUT_DAILY = "site/data/daily.csv.gz"

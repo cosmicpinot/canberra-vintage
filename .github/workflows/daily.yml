@@ -1,0 +1,89 @@
+name: Rebuild and publish
+
+on:
+  schedule:
+    # 20:00 UTC is 07:00 the next morning in Canberra during daylight saving,
+    # 06:00 outside it. SILO publishes to "yesterday", so by then the previous
+    # Australian day is available. GitHub's scheduler is best effort and can
+    # slip by up to an hour, which does not matter for a daily job.
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+    inputs:
+      silo_full:
+        description: "Re-fetch the entire SILO record instead of a trailing window"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: write     # to commit the refreshed SILO history
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Rebuild the dataset
+        env:
+          # Set this as a repository secret: Settings -> Secrets and variables
+          # -> Actions -> New repository secret, named SILO_USERNAME, value
+          # your email address. SILO requires it as the `username` parameter.
+          # If the secret is absent the build still succeeds; it just omits the
+          # SILO data sources and uses the committed BoM CSVs alone.
+          SILO_USERNAME: ${{ secrets.SILO_USERNAME }}
+        run: |
+          python -m pipeline.build \
+            ${{ inputs.silo_full && '--silo-full' || '' }} \
+            --verbose
+
+      # Deliberately non-fatal. If this cannot push, the versioned history
+      # stops accruing but the site still publishes, which is the right way
+      # round. The usual cause is Settings -> Actions -> General -> Workflow
+      # permissions being left on the read-only default for new repositories.
+      - name: Commit the refreshed SILO history
+        continue-on-error: true
+        run: |
+          if [ -z "$(git status --porcelain data/)" ]; then
+            echo "no data change"
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git commit -m "data: refresh SILO history $(date -u +%Y-%m-%d)"
+          if ! git push; then
+            echo "::warning::Could not push the SILO history. Set Settings ->" \
+                 "Actions -> General -> Workflow permissions to 'Read and" \
+                 "write permissions'. The site will still publish."
+            exit 1
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

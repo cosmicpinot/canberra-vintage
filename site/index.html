@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en-AU" data-theme="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canberra District Vintage Monitor</title>
+<style>
+  /* ---- design tokens -------------------------------------------------- */
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #ffffff;
+    --plane: #f9f9f9;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11,11,11,0.10);
+    --series-cur: #257de0;   /* current season   - categorical slot 1 */
+    --series-cmp: #f47230;   /* comparison season - categorical slot 2 */
+    --context: rgba(102,102,102,0.085);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #191919;
+      --plane: #0b0b0b;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255,255,255,0.10);
+      --series-cur: #338ced;
+      --series-cmp: #e76624;
+      --context: rgba(156,156,156,0.10);
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --plane: #0b0b0b;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255,255,255,0.10);
+    --series-cur: #338ced;
+    --series-cmp: #e76624;
+    --context: rgba(156,156,156,0.10);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--plane);
+    color: var(--text-primary);
+  }
+  .viz-root { background: var(--plane); color: var(--text-primary); min-height: 100vh; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 72px; }
+
+  header h1 { font-size: 23px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
+  header p.sub { color: var(--text-secondary); margin: 0 0 22px; font-size: 14px; }
+
+  /* ---- one filter row above everything it scopes ---------------------- */
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 18px 26px; align-items: flex-end;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 18px; margin-bottom: 22px;
+  }
+  .ctl { display: flex; flex-direction: column; gap: 6px; }
+  .ctl label { font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+               color: var(--text-secondary); font-weight: 600; }
+  select, button {
+    font: inherit; font-size: 14px; color: var(--text-primary);
+    background: var(--surface-1); border: 1px solid var(--axis);
+    border-radius: 7px; padding: 7px 10px; min-height: 36px;
+  }
+  button { cursor: pointer; }
+  button:hover { background: var(--plane); }
+  .ctl--date { flex: 1 1 290px; min-width: 240px; }
+  .daterow { display: flex; align-items: center; gap: 12px; }
+  input[type=range] { flex: 1; accent-color: var(--series-cur); min-height: 36px; }
+  .datereadout { font-variant-numeric: tabular-nums; font-weight: 650;
+                 min-width: 74px; font-size: 15px; }
+
+  /* ---- stat tiles ------------------------------------------------------ */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(188px, 1fr));
+           gap: 14px; margin-bottom: 22px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border);
+          border-radius: 10px; padding: 14px 16px; }
+  .tile .k { font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+             color: var(--text-secondary); font-weight: 600; }
+  .tile .v { font-size: 27px; font-weight: 600; margin-top: 3px; letter-spacing: -0.015em; }
+  .tile .u { font-size: 13px; color: var(--text-secondary); font-weight: 400; }
+  .tile .d { font-size: 12.5px; color: var(--text-secondary); margin-top: 2px; }
+
+  /* ---- charts ---------------------------------------------------------- */
+  .card { background: var(--surface-1); border: 1px solid var(--border);
+          border-radius: 10px; padding: 18px 18px 10px; margin-bottom: 20px; }
+  .card h2 { font-size: 15.5px; font-weight: 650; margin: 0 0 2px; }
+  .card p.note { font-size: 12.5px; color: var(--text-secondary); margin: 0 0 10px; }
+  .chart { width: 100%; display: block; overflow: visible; }
+  .chart text { font: 11.5px system-ui, -apple-system, "Segoe UI", sans-serif;
+                fill: var(--text-secondary); }
+  .chart .endlabel { font-size: 12px; font-weight: 650; }
+  .gridline { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
+  .axisline { stroke: var(--axis); stroke-width: 1; shape-rendering: crispEdges; }
+  .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .line--cur { stroke: var(--series-cur); }
+  .line--cmp { stroke: var(--series-cmp); }
+  .winband { fill: var(--context); }
+  .cursor { stroke: var(--text-secondary); stroke-width: 1; stroke-opacity: .55; }
+  .dot { r: 4.5; stroke: var(--surface-1); stroke-width: 2; }
+  .legend { display: flex; gap: 20px; flex-wrap: wrap; font-size: 13px;
+            color: var(--text-secondary); padding: 2px 0 8px; }
+  .legend i { display: inline-block; width: 13px; height: 13px; border-radius: 3px;
+              margin-right: 7px; vertical-align: -2px; }
+
+  /* ---- similar vintages ------------------------------------------------ */
+  .simhead { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline;
+             justify-content: space-between; }
+  .segbtns { display: inline-flex; border: 1px solid var(--axis);
+             border-radius: 7px; overflow: hidden; }
+  .segbtns button { border: 0; border-radius: 0; background: var(--surface-1); padding: 7px 13px; }
+  .segbtns button + button { border-left: 1px solid var(--axis); }
+  .segbtns button[aria-pressed="true"] { background: var(--series-cur); color: #fff; }
+  .simlist { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+             gap: 10px; margin-top: 12px; }
+  .sim { text-align: left; padding: 11px 13px; border: 1px solid var(--border);
+         border-radius: 9px; background: var(--surface-1); cursor: pointer; }
+  .sim:hover { border-color: var(--series-cmp); }
+  .sim[aria-pressed="true"] { border-color: var(--series-cmp);
+         box-shadow: inset 0 0 0 1px var(--series-cmp); }
+  .sim .y { font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+  .sim .m { font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+  /* ---- table ----------------------------------------------------------- */
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: right; padding: 7px 11px; white-space: nowrap;
+           border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { position: sticky; top: 0; background: var(--surface-1);
+             cursor: pointer; user-select: none; font-weight: 600;
+             color: var(--text-secondary); font-size: 12px;
+             text-transform: uppercase; letter-spacing: .05em;
+             border-bottom: 1px solid var(--axis); }
+  thead th:hover { color: var(--text-primary); }
+  thead th .arrow { opacity: .45; font-size: 10px; }
+  tbody tr.is-current { font-weight: 650; }
+  tbody tr.is-current td { background: color-mix(in srgb, var(--series-cur) 9%, transparent); }
+  tbody tr.is-cmp td { background: color-mix(in srgb, var(--series-cmp) 11%, transparent); }
+  tbody tr:hover td { background: var(--plane); }
+  td.dash { color: var(--text-secondary); }
+
+  details.methods { background: var(--surface-1); border: 1px solid var(--border);
+                    border-radius: 10px; padding: 14px 18px; margin-top: 22px; }
+  details.methods summary { cursor: pointer; font-weight: 650; font-size: 14.5px; }
+  details.methods h3 { font-size: 13.5px; margin: 18px 0 5px; }
+  details.methods p, details.methods li { font-size: 13.5px; color: var(--text-secondary); }
+  details.methods code { font-size: 12.5px; background: var(--plane);
+                         padding: 1px 5px; border-radius: 4px; }
+  footer { margin-top: 26px; font-size: 12.5px; color: var(--text-secondary); }
+  footer a { color: inherit; }
+  .err { background: var(--surface-1); border: 1px solid var(--border);
+         border-left: 3px solid #dc3c3d; border-radius: 8px; padding: 16px 18px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+
+  <header>
+    <h1>Canberra District Vintage Monitor</h1>
+    <p class="sub" id="subtitle">Loading&hellip;</p>
+  </header>
+
+  <div id="app" hidden>
+
+    <!-- one filter row, scoping every chart and table below -->
+    <div class="controls">
+      <div class="ctl">
+        <label for="series">Data source</label>
+        <select id="series"></select>
+      </div>
+      <div class="ctl">
+        <label for="cmp">Compare with</label>
+        <select id="cmp"></select>
+      </div>
+      <div class="ctl ctl--date">
+        <label for="asat">As at</label>
+        <div class="daterow">
+          <input type="range" id="asat" min="0" max="365" step="1">
+          <span class="datereadout" id="asatLabel"></span>
+          <button id="asatToday" title="Jump to the most recent day in the record">Today</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <label for="theme">Theme</label>
+        <select id="theme">
+          <option value="">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card">
+      <h2>Accumulated growing degree days</h2>
+      <p class="note" id="ddNote"></p>
+      <div class="legend" id="legendDD"></div>
+      <svg class="chart" id="chartDD" role="img"></svg>
+    </div>
+
+    <div class="card">
+      <h2>Accumulated rainfall</h2>
+      <p class="note">Running total from 1 July to 30 June.</p>
+      <div class="legend" id="legendRain"></div>
+      <svg class="chart" id="chartRain" role="img"></svg>
+    </div>
+
+    <div class="card">
+      <div class="simhead">
+        <div>
+          <h2>Five most similar vintages</h2>
+          <p class="note" id="simNote"></p>
+        </div>
+        <div class="segbtns" id="simMode" role="group" aria-label="Similarity basis">
+          <button data-mode="dd" aria-pressed="true">Degree days</button>
+          <button data-mode="rain" aria-pressed="false">Rainfall</button>
+          <button data-mode="both" aria-pressed="false">Both 50/50</button>
+        </div>
+      </div>
+      <div class="simlist" id="simList"></div>
+    </div>
+
+    <div class="card">
+      <h2>All vintages</h2>
+      <p class="note" id="tableNote"></p>
+      <div class="tablewrap">
+        <table id="table">
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <details class="methods">
+      <summary>Method, definitions and data provenance</summary>
+      <div id="methods"></div>
+    </details>
+
+    <footer id="footer"></footer>
+  </div>
+
+  <div id="error" class="err" hidden></div>
+</div>
+</div>
+
+<script>
+"use strict";
+
+// ===========================================================================
+// state
+// ===========================================================================
+const S = {
+  data: null,          // seasons.json
+  series: null,        // active data-source key
+  cmpYear: null,       // comparison season
+  slot: 0,             // 0..365 index into the canonical season axis
+  simMode: "dd",
+  sortKey: "season",
+  sortDir: 1,
+};
+
+const COLS = [
+  { key: "season",     label: "Vintage",          fmt: v => v },
+  { key: "dd_at",      label: "DD at date",       fmt: v => fmt(v, 0) },
+  { key: "rain_at",    label: "Rain at date",     fmt: v => fmt(v, 1) },
+  { key: "dd_total",   label: "DD full season",   fmt: v => fmt(v, 0) },
+  { key: "rain_total", label: "Rain full season", fmt: v => fmt(v, 1) },
+];
+
+const fmt = (v, dp) =>
+  v === null || v === undefined || Number.isNaN(v) ? "–" : v.toFixed(dp);
+
+// ===========================================================================
+// derived accessors
+// ===========================================================================
+const meta       = () => S.data.meta;
+const seriesMeta = () => meta().series[S.series];
+const seasons    = () => S.data.series[S.series].seasons;
+const curYear    = () => seriesMeta().current_season;
+
+/** Comparison seasons: 1976 .. last completed season. */
+function compareYears() {
+  return Object.keys(seasons())
+    .map(Number)
+    .filter(y => y < curYear())
+    .sort((a, b) => a - b);
+}
+
+/** Last slot of the current season that has data. */
+function latestSlot() {
+  const a = seasons()[curYear()].cum_dd;
+  for (let i = a.length - 1; i >= 0; i--) if (a[i] !== null) return i;
+  return 0;
+}
+
+const valueAt = (year, field, slot) => {
+  const s = seasons()[String(year)];
+  return s ? s[field][slot] : null;
+};
+
+// ===========================================================================
+// similarity
+//
+// Distance is measured on the accumulated value at the chosen slot, which is
+// what was asked for: "closest year to the value of this year on the day in
+// question".
+//
+// Degree days and millimetres are not commensurable, so the 50/50 mode cannot
+// simply add them. Each distance is first divided by the across-season
+// standard deviation of that quantity *at that same slot*, which puts both on
+// a common "how unusual is this gap" scale, and the two are then averaged with
+// equal weight.
+// ===========================================================================
+function similar(mode, slot, n = 5) {
+  const cur = {
+    dd:   valueAt(curYear(), "cum_dd", slot),
+    rain: valueAt(curYear(), "cum_rain", slot),
+  };
+  const years = compareYears().filter(
+    y => valueAt(y, "cum_dd", slot) !== null && valueAt(y, "cum_rain", slot) !== null
+  );
+  if (cur.dd === null || cur.rain === null || !years.length) return [];
+
+  const sd = field => {
+    const xs = years.map(y => valueAt(y, field, slot));
+    const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const v = xs.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, xs.length - 1);
+    return Math.sqrt(v) || 1;
+  };
+  const sdDD = sd("cum_dd"), sdRain = sd("cum_rain");
+
+  return years.map(y => {
+    const dDD   = Math.abs(valueAt(y, "cum_dd", slot)   - cur.dd);
+    const dRain = Math.abs(valueAt(y, "cum_rain", slot) - cur.rain);
+    const score = mode === "dd"   ? dDD / sdDD
+                : mode === "rain" ? dRain / sdRain
+                : 0.5 * (dDD / sdDD) + 0.5 * (dRain / sdRain);
+    return { year: y, score, dDD, dRain };
+  })
+  .sort((a, b) => a.score - b.score)
+  .slice(0, n);
+}
+
+// ===========================================================================
+// chart rendering (hand-rolled SVG; no external library)
+// ===========================================================================
+const PAD = { t: 14, r: 76, b: 30, l: 58 };
+const H = 268;
+
+function monthTicks() {
+  const slots = meta().slots, out = [];
+  slots.forEach(([m, d], i) => { if (d === 1) out.push({ i, m }); });
+  return out;
+}
+const MONTH = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Round the axis top up to `steps` whole ticks on a 1/2/2.5/5 ladder, so the
+ *  gridline labels are round numbers rather than whatever max/4 happens to be. */
+function niceMax(v, steps) {
+  if (v <= 0) return steps;
+  const rough = v / steps;
+  const mag = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= rough) || 10 * mag;
+  return step * steps;
+}
+
+function drawChart(svgId, field, unit, dp) {
+  const svg = document.getElementById(svgId);
+  const W = Math.max(520, svg.clientWidth || svg.parentElement.clientWidth || 860);
+  const n = meta().slots.length;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("height", H);
+
+  const curSeries = seasons()[curYear()][field];
+  const cmpSeries = S.cmpYear ? seasons()[String(S.cmpYear)][field] : null;
+
+  const steps = 4;
+  // Fixed axis top from config, so switching comparison vintage does not
+  // rescale the chart under the reader. Falls back to an auto scale only if
+  // the dataset predates the setting.
+  const ymax = (meta().axis_max || {})[field]
+    ?? niceMax(Math.max(1, ...[...curSeries, ...(cmpSeries || [])].filter(v => v !== null)), steps);
+
+  const x = i => PAD.l + (i / (n - 1)) * (W - PAD.l - PAD.r);
+  const yRaw = v => H - PAD.b - (v / ymax) * (H - PAD.t - PAD.b);
+  // Clamp to the plot box so a clipped series runs along the top edge instead
+  // of being drawn outside it. The end label still reports the true value.
+  const y = v => Math.max(PAD.t, Math.min(H - PAD.b, yRaw(v)));
+
+  const parts = [];
+
+  // growing-window band, degree-day chart only (context, not a series)
+  if (field === "cum_dd") {
+    const [gs, ge] = meta().grow_window_slots;
+    const sep = gs, endSlot = ge;
+    parts.push(`<rect class="winband" x="${x(sep).toFixed(1)}" y="${PAD.t}" `
+      + `width="${(x(endSlot) - x(sep)).toFixed(1)}" `
+      + `height="${H - PAD.t - PAD.b}"></rect>`);
+  }
+
+  // horizontal hairline grid + y ticks
+  for (let k = 0; k <= steps; k++) {
+    const v = (ymax / steps) * k, yy = y(v).toFixed(1);
+    parts.push(`<line class="gridline" x1="${PAD.l}" x2="${W - PAD.r}" y1="${yy}" y2="${yy}"></line>`);
+    parts.push(`<text x="${PAD.l - 9}" y="${yy}" text-anchor="end" dominant-baseline="middle">`
+      + `${v % 1 ? v.toFixed(1) : v.toFixed(0)}</text>`);
+  }
+  // x axis + month ticks
+  parts.push(`<line class="axisline" x1="${PAD.l}" x2="${W - PAD.r}" `
+    + `y1="${H - PAD.b}" y2="${H - PAD.b}"></line>`);
+  monthTicks().forEach(({ i, m }) => {
+    parts.push(`<text x="${x(i).toFixed(1)}" y="${H - PAD.b + 15}" text-anchor="middle">`
+      + `${MONTH[m]}</text>`);
+  });
+
+  // series paths; a null breaks the path rather than interpolating across it
+  const path = arr => {
+    let d = "", pen = false;
+    arr.forEach((v, i) => {
+      if (v === null) { pen = false; return; }
+      d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1) + " ";
+      pen = true;
+    });
+    return d.trim();
+  };
+  if (cmpSeries) parts.push(`<path class="line line--cmp" d="${path(cmpSeries)}"></path>`);
+  parts.push(`<path class="line line--cur" d="${path(curSeries)}"></path>`);
+
+  // selective direct labels: the end of each line, nothing else
+  const lastOf = arr => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i] !== null) return i; return -1; };
+  const label = (arr, cls, text) => {
+    const i = lastOf(arr);
+    if (i < 0) return;
+    const yy = Math.min(H - PAD.b - 4, Math.max(PAD.t + 8, y(arr[i])));
+    parts.push(`<circle class="dot" cx="${x(i).toFixed(1)}" cy="${y(arr[i]).toFixed(1)}" `
+      + `fill="var(${cls})"></circle>`);
+    parts.push(`<text class="endlabel" x="${(x(i) + 9).toFixed(1)}" y="${yy.toFixed(1)}" `
+      + `dominant-baseline="middle" fill="var(${cls})">${text}</text>`);
+  };
+  if (cmpSeries) {
+    const i = lastOf(cmpSeries);
+    label(cmpSeries, "--series-cmp", `${S.cmpYear} · ${cmpSeries[i].toFixed(dp)}`);
+  }
+  {
+    const i = lastOf(curSeries);
+    label(curSeries, "--series-cur", `${curYear()} · ${curSeries[i].toFixed(dp)}`);
+  }
+
+  // "as at" cursor and its readings
+  const sx = x(S.slot).toFixed(1);
+  parts.push(`<line class="cursor" x1="${sx}" x2="${sx}" y1="${PAD.t}" y2="${H - PAD.b}"></line>`);
+  [[curSeries, "--series-cur"], [cmpSeries, "--series-cmp"]].forEach(([arr, cls]) => {
+    if (!arr || arr[S.slot] === null) return;
+    parts.push(`<circle class="dot" cx="${sx}" cy="${y(arr[S.slot]).toFixed(1)}" `
+      + `fill="var(${cls})"></circle>`);
+  });
+
+  // full-plot hit layer: the nearest slot wins, so there is no pinpoint target
+  parts.push(`<rect x="${PAD.l}" y="${PAD.t}" width="${W - PAD.l - PAD.r}" `
+    + `height="${H - PAD.t - PAD.b}" fill="transparent" style="cursor:crosshair"></rect>`);
+
+  svg.innerHTML = `<title>Accumulated ${field === "cum_dd" ? "growing degree days" : "rainfall"}`
+    + ` for vintage ${curYear()}${S.cmpYear ? " against " + S.cmpYear : ""}, `
+    + `1 July to 30 June (${unit}).</title>` + parts.join("");
+
+  const hit = svg.lastElementChild;
+  const pick = ev => {
+    const r = svg.getBoundingClientRect();
+    const px = ((ev.clientX - r.left) / r.width) * W;
+    const i = Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (n - 1));
+    setSlot(Math.max(0, Math.min(n - 1, i)));
+  };
+  hit.addEventListener("click", pick);
+  hit.addEventListener("pointermove", ev => { if (ev.buttons === 1) pick(ev); });
+}
+
+// ===========================================================================
+// panels
+// ===========================================================================
+function renderTiles() {
+  const lbl = meta().slot_labels[S.slot];
+  const cur = {
+    dd: valueAt(curYear(), "cum_dd", S.slot),
+    rain: valueAt(curYear(), "cum_rain", S.slot),
+  };
+  const cmp = S.cmpYear ? {
+    dd: valueAt(S.cmpYear, "cum_dd", S.slot),
+    rain: valueAt(S.cmpYear, "cum_rain", S.slot),
+  } : null;
+
+  const years = compareYears().filter(y => valueAt(y, "cum_dd", S.slot) !== null);
+  const mean = f => {
+    const xs = years.map(y => valueAt(y, f, S.slot));
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  };
+  const delta = (v, m) => v === null || m === null ? "" :
+    `${v - m >= 0 ? "+" : "−"}${Math.abs(v - m).toFixed(0)} vs ${years.length}-year mean`;
+
+  const tile = (k, v, u, d) => `<div class="tile"><div class="k">${k}</div>`
+    + `<div class="v">${v}<span class="u"> ${u}</span></div><div class="d">${d}</div></div>`;
+
+  document.getElementById("tiles").innerHTML = [
+    tile(`Vintage ${curYear()} degree days`, fmt(cur.dd, 0), "°C·d",
+         `at ${lbl} · ${delta(cur.dd, mean("cum_dd"))}`),
+    tile(`Vintage ${curYear()} rainfall`, fmt(cur.rain, 1), "mm",
+         `at ${lbl} · ${delta(cur.rain, mean("cum_rain"))}`),
+    cmp ? tile(`Vintage ${S.cmpYear} at ${lbl}`,
+          `${fmt(cmp.dd, 0)}<span class="u"> °C·d</span> / ${fmt(cmp.rain, 0)}`, "mm",
+          `full season ${fmt(seasons()[String(S.cmpYear)].dd_total, 0)} °C·d`
+          + ` / ${fmt(seasons()[String(S.cmpYear)].rain_total, 0)} mm`) : "",
+    tile("Record", `${meta().first_season}–${curYear()}`, "",
+         `last observation ${seriesMeta().last_data_date}`),
+  ].join("");
+}
+
+function renderLegends() {
+  const l = (id, extra) => document.getElementById(id).innerHTML =
+    `<span><i style="background:var(--series-cur)"></i>Vintage ${curYear()} (current)</span>`
+    + (S.cmpYear ? `<span><i style="background:var(--series-cmp)"></i>Vintage ${S.cmpYear}</span>` : "")
+    + extra;
+  l("legendDD", `<span><i style="background:var(--context)"></i>Growing window `
+    + `(${meta().grow_window})</span>`);
+  l("legendRain", "");
+}
+
+function renderSimilar() {
+  const hits = similar(S.simMode, S.slot);
+  const lbl = meta().slot_labels[S.slot];
+  const basis = { dd: "degree days", rain: "rainfall",
+                  both: "degree days and rainfall, weighted equally" }[S.simMode];
+  document.getElementById("simNote").textContent =
+    `Closest to vintage ${curYear()} as at ${lbl}, on ${basis}.`
+    + (S.simMode === "both"
+       ? " Each gap is divided by its across-vintage standard deviation at this date before averaging, because degree days and millimetres cannot be added directly."
+       : "");
+
+  document.getElementById("simList").innerHTML = hits.length
+    ? hits.map(h => `<button class="sim" data-year="${h.year}" `
+        + `aria-pressed="${h.year === S.cmpYear}">`
+        + `<div class="y">${h.year}</div>`
+        + `<div class="m">${h.dDD.toFixed(0)} °C·d · ${h.dRain.toFixed(0)} mm apart</div>`
+        + `</button>`).join("")
+    : `<p class="note">No comparison vintage has data at this date.</p>`;
+
+  document.querySelectorAll(".sim").forEach(b =>
+    b.addEventListener("click", () => {
+      S.cmpYear = Number(b.dataset.year);
+      document.getElementById("cmp").value = String(S.cmpYear);
+      render();
+    }));
+}
+
+function tableRows() {
+  return compareYears().concat([curYear()]).map(y => ({
+    season: y,
+    dd_at: valueAt(y, "cum_dd", S.slot),
+    rain_at: valueAt(y, "cum_rain", S.slot),
+    dd_total: seasons()[String(y)].dd_total,
+    rain_total: seasons()[String(y)].rain_total,
+  }));
+}
+
+function renderTable() {
+  const lbl = meta().slot_labels[S.slot];
+  document.getElementById("tableNote").textContent =
+    `Accumulated totals as at ${lbl}, and for the full season. `
+    + `Click a column heading to sort; click a vintage to compare against it. `
+    + `An en dash means the season is not yet complete.`;
+
+  document.getElementById("thead").innerHTML = COLS.map(c =>
+    `<th data-key="${c.key}" title="Sort by ${c.label}">${c.label}`
+    + `<span class="arrow"> ${S.sortKey === c.key ? (S.sortDir > 0 ? "▲" : "▼") : ""}</span></th>`
+  ).join("");
+
+  const rows = tableRows().sort((a, b) => {
+    const x = a[S.sortKey], y = b[S.sortKey];
+    if (x === null && y === null) return 0;
+    if (x === null) return 1;          // incomplete seasons sink, either direction
+    if (y === null) return -1;
+    return (x - y) * S.sortDir;
+  });
+
+  document.getElementById("tbody").innerHTML = rows.map(r => {
+    const cls = r.season === curYear() ? "is-current"
+              : r.season === S.cmpYear ? "is-cmp" : "";
+    return `<tr class="${cls}" data-year="${r.season}">` + COLS.map(c => {
+      const v = r[c.key];
+      const dash = (v === null || v === undefined) ? " class=\"dash\"" : "";
+      return `<td${dash}>${c.fmt(v)}</td>`;
+    }).join("") + `</tr>`;
+  }).join("");
+
+  document.querySelectorAll("#thead th").forEach(th =>
+    th.addEventListener("click", () => {
+      const k = th.dataset.key;
+      if (S.sortKey === k) S.sortDir *= -1;
+      else { S.sortKey = k; S.sortDir = k === "season" ? 1 : -1; }
+      renderTable();
+    }));
+  document.querySelectorAll("#tbody tr").forEach(tr =>
+    tr.addEventListener("click", () => {
+      const y = Number(tr.dataset.year);
+      if (y === curYear()) return;
+      S.cmpYear = y;
+      document.getElementById("cmp").value = String(y);
+      render();
+    }));
+}
+
+function renderMethods() {
+  const m = meta();
+  const off = m.homogenisation_offsets || {};
+  const monthly = v => Object.entries(off[v] || {})
+    .map(([k, x]) => `${MONTH[Number(k)]} ${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`)
+    .join(", ");
+
+  document.getElementById("methods").innerHTML = `
+  <h3>Degree days</h3>
+  <p>Winkler index with a base of ${m.base_temp_c} °C. For each day,
+     <code>dd = max(0, (Tmax + Tmin) / 2 − ${m.base_temp_c})</code>, counted only
+     inside the growing window of <strong>${m.grow_window}</strong>. Days outside the
+     window contribute zero, so the curve is flat until 1 September and flat again after
+     the window closes. Reference: Amerine &amp; Winkler (1944), <em>Hilgardia</em>
+     15:493–675.</p>
+
+  <h3>Seasons</h3>
+  <p>A season runs <strong>${m.season_window}</strong> and is labelled by the calendar
+     year of its 30 June, matching Australian vintage convention: 1 July 2026 to
+     30 June 2027 is vintage 2027. Both curves are plotted across the whole season
+     regardless of how far through it the current vintage is.</p>
+  <p>Every season is laid on one 366-slot axis keyed by calendar month and day, so a
+     given date is always compared against the same date in another year rather than
+     against the same ordinal day. In a non-leap season the 29 February slot carries the
+     running total forward unchanged.</p>
+
+  <h3>Stations and the splice</h3>
+  <p>Bureau of Meteorology station ${m.station_old} (Canberra Airport Comparison,
+     1939–2010) and ${m.station_new} (Canberra Airport, 2008–present), spliced at
+     <strong>${m.splice_date}</strong>. The splice sits there rather than at the start of
+     ${m.station_new}'s record because that station is roughly three-quarters empty
+     through 2008.</p>
+  <p>The two sites do not read alike. Measured over their overlap, ${m.station_new} runs
+     warmer by day and cooler by night, which shifts mean temperature by about
+     −0.16 °C and puts a step of roughly 37 degree days per season at the
+     splice. Monthly offsets (${m.station_new} minus ${m.station_old}):</p>
+  <ul>
+    <li><strong>Tmax</strong>: ${monthly("tmax")}</li>
+    <li><strong>Tmin</strong>: ${monthly("tmin")}</li>
+  </ul>
+  <p>The homogenised data source applies these offsets to the pre-splice record, putting
+     it on the scale of the station that is still running. Rainfall is left alone: the
+     overlap difference is not distinguishable from noise.</p>
+
+  <h3>Missing days</h3>
+  <p>Temperature: <code>${m.gapfill.temperature}</code> — a run of missing days is
+     filled with the mean of the values bounding it; a run touching either end of the
+     record is left missing. Rainfall: <code>${m.gapfill.rainfall}</code>. Across
+     1976 onward this affects 15 maximum-temperature, 13 minimum-temperature and 13
+     rainfall days, with no gap longer than three days.</p>
+
+  <h3>Data sources</h3>
+  <ul>${Object.entries(m.series).map(([k, v]) =>
+      `<li><strong>${v.label}</strong>${k === S.series ? " (showing)" : ""} — ${v.note}</li>`
+    ).join("")}</ul>
+  <p>SILO is a Queensland Treasury service providing Bureau observations with
+     interpolated estimates where observations are missing, each value carrying a source
+     code. Jeffrey, Carter, Moodie &amp; Beswick (2001),
+     <em>Environmental Modelling and Software</em> 16(4):309–330.</p>
+
+  <h3>Audit trail</h3>
+  <p>The full daily record behind every number here, including which values were filled
+     or adjusted, is at <a href="data/daily.csv.gz">data/daily.csv.gz</a>. The derived
+     dataset is <a href="data/seasons.json">data/seasons.json</a>.</p>`;
+}
+
+// ===========================================================================
+// wiring
+// ===========================================================================
+function setSlot(i) {
+  S.slot = i;
+  document.getElementById("asat").value = String(i);
+  render();
+}
+
+function render() {
+  document.getElementById("asatLabel").textContent = meta().slot_labels[S.slot];
+  document.getElementById("ddNote").textContent =
+    `Running total from 1 July to 30 June. Degree days accrue only within `
+    + `${meta().grow_window} (shaded); the curve is flat outside it.`;
+  renderTiles();
+  renderLegends();
+  drawChart("chartDD", "cum_dd", "°C·days", 0);
+  drawChart("chartRain", "cum_rain", "mm", 1);
+  renderSimilar();
+  renderTable();
+  renderMethods();
+}
+
+function populateSelectors() {
+  const sel = document.getElementById("series");
+  sel.innerHTML = Object.entries(meta().series)
+    .map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+  sel.value = S.series;
+
+  const cmp = document.getElementById("cmp");
+  const years = compareYears();
+  cmp.innerHTML = `<option value="">(none)</option>`
+    + years.slice().reverse().map(y => `<option value="${y}">${y}</option>`).join("");
+  if (!years.includes(S.cmpYear)) S.cmpYear = years[years.length - 1] ?? null;
+  cmp.value = S.cmpYear === null ? "" : String(S.cmpYear);
+
+  const asat = document.getElementById("asat");
+  asat.max = String(meta().slots.length - 1);
+}
+
+function boot(data) {
+  S.data = data;
+  S.series = meta().default_series in data.series
+    ? meta().default_series : Object.keys(data.series)[0];
+  populateSelectors();
+  S.slot = latestSlot();
+  document.getElementById("asat").value = String(S.slot);
+
+  document.getElementById("subtitle").textContent =
+    `Growing degree days and rainfall at Canberra Airport, vintages `
+    + `${meta().first_season} to ${curYear()}. Record to ${seriesMeta().last_data_date}; `
+    + `rebuilt ${meta().generated_utc.slice(0, 10)}.`;
+  document.getElementById("footer").innerHTML =
+    `Bureau of Meteorology Climate Data Online, stations ${meta().station_old} and `
+    + `${meta().station_new}; SILO (Queensland Treasury) where selected, `
+    + `<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. `
+    + `Dataset rebuilt ${meta().generated_utc}.`;
+
+  document.getElementById("series").addEventListener("change", e => {
+    S.series = e.target.value;
+    populateSelectors();
+    S.slot = Math.min(S.slot, latestSlot());
+    document.getElementById("asat").value = String(S.slot);
+    render();
+  });
+  document.getElementById("cmp").addEventListener("change", e => {
+    S.cmpYear = e.target.value === "" ? null : Number(e.target.value);
+    render();
+  });
+  document.getElementById("asat").addEventListener("input", e => setSlot(Number(e.target.value)));
+  document.getElementById("asatToday").addEventListener("click", () => setSlot(latestSlot()));
+  document.getElementById("simMode").addEventListener("click", e => {
+    const b = e.target.closest("button[data-mode]");
+    if (!b) return;
+    S.simMode = b.dataset.mode;
+    document.querySelectorAll("#simMode button").forEach(x =>
+      x.setAttribute("aria-pressed", String(x === b)));
+    renderSimilar();
+  });
+
+  const theme = document.getElementById("theme");
+  theme.value = localStorage.getItem("cvm-theme") || "";
+  document.documentElement.dataset.theme = theme.value;
+  theme.addEventListener("change", e => {
+    document.documentElement.dataset.theme = e.target.value;
+    try { localStorage.setItem("cvm-theme", e.target.value); } catch (_) {}
+    render();
+  });
+
+  let t;
+  window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(render, 120); });
+
+  document.getElementById("app").hidden = false;
+  render();
+}
+
+fetch("data/seasons.json", { cache: "no-cache" })
+  .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+  .then(boot)
+  .catch(err => {
+    document.getElementById("subtitle").textContent = "";
+    const box = document.getElementById("error");
+    box.hidden = false;
+    box.innerHTML = `<strong>Could not load the dataset.</strong>`
+      + `<p>${String(err)}</p>`
+      + `<p>Run <code>python -m pipeline.build</code> from the repository root to `
+      + `generate <code>site/data/seasons.json</code>, then serve this directory over `
+      + `HTTP (<code>python -m http.server</code> from <code>site/</code>). Opening the `
+      + `file directly with <code>file://</code> will not work, because the browser `
+      + `blocks the fetch.</p>`;
+  });
+</script>
+</body>
+</html>

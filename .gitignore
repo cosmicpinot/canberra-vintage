@@ -1,0 +1,8 @@
+# Build outputs. Rebuilt from data/ on every run and published to Pages, so
+# committing them would add ~500 KB of churn to git history every day.
+site/data/seasons.json
+site/data/daily.csv.gz
+
+__pycache__/
+*.pyc
+.DS_Store
