@@ -379,7 +379,10 @@ def silo_series(root: str, trailing_days: int, full: bool,
         log.warning("SILO: no station available; skipping the SILO series")
         return {}
 
-    if len(frames) == len(config.SILO_STATIONS):
+    # Splice only when both stations are actually present. Testing the count
+    # against len(SILO_STATIONS) is wrong: configure one station and the count
+    # matches trivially, sending a single-station run down the two-station path.
+    if config.STATION_OLD in frames and config.STATION_NEW in frames:
         patched = splice(frames[config.STATION_OLD], frames[config.STATION_NEW], None)
     else:
         # One station only. Still usable for the patched series, which is
@@ -453,8 +456,17 @@ def main(argv=None) -> int:
     }
 
     if not args.no_silo:
-        raw_series.update(silo_series(
-            args.root, config.SILO_TRAILING_DAYS, args.silo_full, notes))
+        # Defence in depth. A fault anywhere in the SILO path must not stop
+        # the site publishing: the Bureau series alone are still a usable
+        # site, and a crash here would leave the last deploy frozen with no
+        # visible explanation.
+        try:
+            raw_series.update(silo_series(
+                args.root, config.SILO_TRAILING_DAYS, args.silo_full, notes))
+        except Exception:
+            log.exception("SILO series failed; continuing without it")
+            notes.append("The SILO sources failed to build on the most recent "
+                         "run; the build log has the traceback.")
 
     out = {
         "meta": {
