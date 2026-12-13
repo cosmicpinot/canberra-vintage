@@ -14,7 +14,8 @@ pipeline/
   sources/silo.py        SILO point-data API (fetched nightly)
 data/
   raw/                   the six Bureau CSVs; committed, never regenerated
-  silo_history.csv       SILO record; a trailing window is refreshed nightly
+  silo_070014.csv        SILO record per station; a trailing window is
+  silo_070351.csv        refreshed nightly and committed back
 site/
   index.html             the whole front end
   data/                  build output, gitignored, copied to the web directory
@@ -145,8 +146,8 @@ the underlying daily record changes.
 |---|---|
 | `bom_raw` | Bureau observations, spliced at 2009, unadjusted. The default, and the specification as written. |
 | `bom_homogenised` | The same, with pre-splice temperatures shifted onto the 070351 scale by per-calendar-month offsets from the overlap. Removes the step above. |
-| `silo_patched` | One SILO station location across the whole record, missing observations replaced by spatial interpolation. No splice, but post-2010 values are estimates. |
-| `silo_observed` | The same SILO request with interpolated values discarded and the gaps filled by the rules below. Reconstructs the Bureau's own record from the SILO feed. |
+| `silo_patched` | Both stations via SILO, spliced at the same date, with any day the Bureau did not observe replaced by SILO's interpolation. No missing days at all. |
+| `silo_observed` | The same request with every interpolated value discarded, then gap-filled by the rules below. Should track `bom_raw` closely; a divergence means the two disagree about what was observed. |
 
 The last two appear only when `SILO_USERNAME` is set and the fetch succeeds.
 The build degrades to the first two rather than failing.
@@ -167,6 +168,18 @@ serves both the observed and patched views:
 | 75 | Interpolated from long-term averages |
 
 Codes 0 and 1 count as observed (`SILO_OBSERVED_CODES` in `config.py`).
+
+### Why the SILO feed requests two stations
+
+Because asking for one is a trap. A Patched Point request returns a value for
+every day you ask for, whether or not the station was operating. Asking SILO
+for 070014 across 1975 to today returns 18,794 rows with **only 68.8% carrying
+source code 0**: the station closed in December 2010, and every day since is
+interpolated. The longest unbroken run of non-observations is **5,857 days**.
+
+So the SILO feed splices 070014 and 070351 at the same date as the Bureau path,
+which gives real observations across the whole record and leaves SILO's
+interpolation to do what it is for, filling the occasional missing day.
 
 SILO began in 1996 as a Queensland Government and Bureau collaboration and is
 now run by the Climate Projections and Services team in Queensland Treasury. It
@@ -197,6 +210,13 @@ consecutive run is one day for Tmax, two for Tmin, three for rain.
   gap invents rain during what are usually dry spells. Set to `"bracket_mean"`
   to use the temperature rule instead; with gaps this short either choice moves
   a season total by a few millimetres.
+- **Both rules stop at `MAX_GAPFILL_RUN_DAYS = 7`.** A run longer than that is
+  left missing and the accumulation curve stops there. A rule written for a
+  three-day gap produces a flat line of invented weather if it is ever handed
+  a long one, and a curve that stops is honest where a curve that continues is
+  not. No gap in the Bureau record comes close to the limit; it exists to
+  catch a data source with a real hole in it, which is exactly what a
+  single-station SILO request turns out to be.
 
 Every filled value is flagged in `site/data/daily.csv.gz`, alongside a flag for
 whether a value was adjusted by homogenisation.
@@ -259,7 +279,7 @@ for a centrally provisioned `public_html`.
 2. Settings → Pages → Source: **GitHub Actions**.
 3. Settings → Actions → General → Workflow permissions → **Read and write
    permissions**. New personal repositories default to read-only, and without
-   this the job cannot commit `data/silo_history.csv`. That step is marked
+   this the job cannot commit the SILO history files. That step is marked
    `continue-on-error`, so a read-only token costs you the versioned history
    but still publishes the site.
 4. Settings → Secrets and variables → Actions → new secret `SILO_USERNAME`,
@@ -269,7 +289,7 @@ for a centrally provisioned `public_html`.
    window.
 
 The job runs at 20:00 UTC daily, rebuilds the whole dataset from scratch,
-commits `data/silo_history.csv` if it changed, and deploys `site/` to Pages.
+commits `data/silo_*.csv` if they changed, and deploys `site/` to Pages.
 
 Two notes on the schedule. GitHub disables scheduled workflows after 60 days of
 repository inactivity and emails the owner first, so you will hear about it

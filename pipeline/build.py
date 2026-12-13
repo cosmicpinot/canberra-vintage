@@ -145,30 +145,51 @@ def splice(old: pd.DataFrame, new: pd.DataFrame, offsets: dict | None) -> pd.Dat
 # --------------------------------------------------------------------------
 # gap filling
 # --------------------------------------------------------------------------
+def missing_run_lengths(missing: pd.Series) -> pd.Series:
+    """For each day, the length of the consecutive run of missing days it
+    belongs to (0 where the value is present)."""
+    groups = (~missing).cumsum()
+    lengths = missing.groupby(groups).transform("sum")
+    return lengths.where(missing, 0)
+
+
+def _fillable(s: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Which missing days may be filled at all: those in a run no longer than
+    MAX_GAPFILL_RUN_DAYS. A longer run is left missing, so the accumulation
+    curve stops rather than continuing over invented weather."""
+    missing = s.isna()
+    cap = config.MAX_GAPFILL_RUN_DAYS
+    if not cap:
+        return missing, missing
+    return missing, missing & (missing_run_lengths(missing) <= cap)
+
+
 def fill_bracket_mean(s: pd.Series) -> tuple[pd.Series, pd.Series]:
-    """Fill each run of missing values with the mean of the last value before
-    the run and the first value after it.
+    """Fill each short run of missing values with the mean of the last value
+    before the run and the first value after it.
 
     A run touching either end of the record has no value on one side, so it is
-    left missing rather than extrapolated. Returns the filled series and a
-    boolean mask of which days were filled.
+    left missing rather than extrapolated, as is any run longer than
+    MAX_GAPFILL_RUN_DAYS. Returns the filled series and a boolean mask of
+    which days were filled.
     """
     out = s.astype(float).copy()
-    missing = out.isna()
+    missing, eligible = _fillable(out)
     if not missing.any():
         return out, missing
-    prev = out.ffill()
-    nxt = out.bfill()
-    bounded = missing & prev.notna() & nxt.notna()
+    prev, nxt = out.ffill(), out.bfill()
+    bounded = eligible & prev.notna() & nxt.notna()
     out[bounded] = (prev[bounded] + nxt[bounded]) / 2.0
     return out, bounded
 
 
 def fill_zero(s: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Zero-fill short runs only. Zeroing a long run would silently report a
+    drought that is really an absence of data."""
     out = s.astype(float).copy()
-    missing = out.isna()
-    out[missing] = 0.0
-    return out, missing
+    _, eligible = _fillable(out)
+    out[eligible] = 0.0
+    return out, eligible
 
 
 def gapfill(df: pd.DataFrame) -> pd.DataFrame:
@@ -289,27 +310,30 @@ SERIES_META = {
                  "2009-2010 overlap, removing the ~37 DD/season step."),
     },
     "silo_patched": {
-        "label": "SILO patched (continuous)",
-        "note": ("One station location for the whole record, with missing "
-                 "observations replaced by spatial interpolation. No splice, "
-                 "but post-2010 values are estimates."),
+        "label": "SILO patched (gap-free)",
+        "note": ("Both stations via SILO, spliced at the same date, with any "
+                 "day the Bureau did not observe replaced by SILO's spatial "
+                 "interpolation from surrounding stations. No missing days."),
     },
     "silo_observed": {
         "label": "SILO, observations only",
-        "note": ("The SILO request with interpolated values discarded and the "
-                 "resulting gaps filled by the same rules as the BoM series."),
+        "note": ("The same request with every interpolated value discarded, "
+                 "then gap-filled by the same rules as the BoM series. Should "
+                 "track the BoM source closely; a divergence means the two "
+                 "disagree about what was observed."),
     },
 }
 
 
 def load_silo_history(path: str, station: str, trailing_days: int,
                       full: bool) -> pd.DataFrame | None:
-    """Keep a committed SILO history and refresh only a trailing window, so
-    the nightly request stays small while the full record stays diffable."""
+    """Keep a committed SILO history per station and refresh only a trailing
+    window, so the nightly request stays small while the full record stays
+    diffable."""
     history = None
     if os.path.exists(path):
         history = pd.read_csv(path, parse_dates=["date"]).set_index("date")
-        log.info("SILO history: %d rows to %s", len(history),
+        log.info("SILO history %s: %d rows to %s", station, len(history),
                  history.index.max().date())
 
     today = dt.date.today()
@@ -321,7 +345,7 @@ def load_silo_history(path: str, station: str, trailing_days: int,
     try:
         fresh = silo.fetch(station, start.strftime("%Y%m%d"), today.strftime("%Y%m%d"))
     except Exception as exc:
-        log.warning("SILO fetch skipped: %s", exc)
+        log.warning("SILO fetch skipped for %s: %s", station, exc)
         return history
 
     if history is None:
@@ -331,9 +355,38 @@ def load_silo_history(path: str, station: str, trailing_days: int,
     merged = merged[~merged.index.duplicated(keep="last")].sort_index()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     merged.reset_index().to_csv(path, index=False)
-    log.info("SILO history written: %d rows to %s", len(merged),
+    log.info("SILO history %s written: %d rows to %s", station, len(merged),
              merged.index.max().date())
     return merged
+
+
+def silo_series(root: str, trailing_days: int, full: bool
+                ) -> dict[str, pd.DataFrame]:
+    """Fetch both SILO stations and splice them at the same date as the Bureau
+    path, so the result is observations for the whole record rather than one
+    station's observations plus sixteen years of interpolation."""
+    frames = {}
+    for station in config.SILO_STATIONS:
+        hist = load_silo_history(
+            os.path.join(root, "data", f"silo_{station}.csv"),
+            station, trailing_days, full)
+        if hist is not None and not hist.empty:
+            frames[station] = hist
+    if len(frames) < len(config.SILO_STATIONS):
+        log.warning("SILO: only %d of %d stations available; skipping the "
+                    "SILO series", len(frames), len(config.SILO_STATIONS))
+        return {}
+
+    old, new = frames[config.STATION_OLD], frames[config.STATION_NEW]
+    patched = splice(old, new, None)
+
+    observed = patched.copy()
+    for var in VARS:
+        observed.loc[~observed[f"{var}_observed"].astype(bool), var] = np.nan
+    n_obs = int(observed[["tmax", "tmin", "rain"]].notna().all(axis=1).sum())
+    log.info("SILO spliced: %d rows, %d fully observed (%.1f%%)",
+             len(patched), n_obs, 100 * n_obs / max(1, len(patched)))
+    return {"silo_patched": patched, "silo_observed": observed}
 
 
 def main(argv=None) -> int:
@@ -367,19 +420,8 @@ def main(argv=None) -> int:
     }
 
     if not args.no_silo:
-        hist = load_silo_history(
-            os.path.join(args.root, "data", "silo_history.csv"),
-            config.SILO_STATION, config.SILO_TRAILING_DAYS, args.silo_full)
-        if hist is not None and not hist.empty:
-            patched = hist.copy()
-            patched["adjusted"] = False
-            raw_series["silo_patched"] = patched
-
-            observed = hist.copy()
-            for var in VARS:
-                observed.loc[~observed[f"{var}_observed"].astype(bool), var] = np.nan
-            observed["adjusted"] = False
-            raw_series["silo_observed"] = observed
+        raw_series.update(silo_series(
+            args.root, config.SILO_TRAILING_DAYS, args.silo_full))
 
     out = {
         "meta": {

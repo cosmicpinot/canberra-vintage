@@ -51,6 +51,14 @@ FIRST_SEASON = 1976        # first vintage of interest
 GAPFILL_TEMP = "bracket_mean"
 GAPFILL_RAIN = "zero"
 
+# Longest run of missing days that may be filled. Beyond this the gap is left
+# missing and the accumulation curve stops, because a rule designed for a
+# three-day gap produces a flat line of invented weather when applied to a
+# long one. The real gaps in the Bureau record are at most three days; this
+# exists to stop a data source with a genuine hole in it from being silently
+# papered over. Set to 0 for no limit.
+MAX_GAPFILL_RUN_DAYS = 7
+
 # ------------------------------------------------- station homogenisation ---
 # 070351 reads warmer by day and colder by night than 070014, which is the
 # signature of a different screen exposure rather than noise. Measured over
@@ -70,9 +78,14 @@ HOMOGENISE_RAIN = False
 
 # -------------------------------------------------------------- SILO feed ---
 SILO_URL = "https://www.longpaddock.qld.gov.au/cgi-bin/silo/PatchedPointDataset.php"
-# Station whose location the continuous SILO series is taken at. 070014 gives
-# one fixed location for the whole record, with post-2010 values interpolated.
-SILO_STATION = STATION_OLD
+# The SILO feed requests both stations and splices them at SPLICE_DATE, the
+# same way the Bureau CSV path does.
+#
+# Requesting a single station instead would mean interpolated values for the
+# whole of the other station's era: asking SILO for 070014 across the full
+# record returns observations up to its closure in December 2010 and
+# interpolated estimates for every day since, which is 31% of the series.
+SILO_STATIONS = (STATION_OLD, STATION_NEW)
 # How far back the nightly job re-fetches. BoM revises recent max/min values,
 # so the job rewrites a trailing window rather than appending a single day.
 SILO_TRAILING_DAYS = 60
