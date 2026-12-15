@@ -2,11 +2,23 @@ name: Rebuild and publish
 
 on:
   schedule:
-    # 20:00 UTC is 07:00 the next morning in Canberra during daylight saving,
-    # 06:00 outside it. SILO publishes to "yesterday", so by then the previous
-    # Australian day is available. GitHub's scheduler is best effort and can
-    # slip by up to an hour, which does not matter for a daily job.
-    - cron: "0 20 * * *"
+    # Two entries, both deliberately off the hour.
+    #
+    # GitHub's scheduler runs in the same queue as every push and pull request
+    # on the platform. Its docs say a scheduled run can be delayed under high
+    # load, that the start of every hour is one of those times, and that under
+    # enough load queued runs are dropped outright. A dropped run does not
+    # fail: nothing appears in the Actions tab and no email is sent. A cron at
+    # minute 0 competes with everyone else who picked the obvious slot.
+    #
+    # 19:23 UTC is 06:23 the next morning in Canberra during daylight saving,
+    # 05:23 outside it, by which time SILO has published the previous
+    # Australian day. The second entry is a backstop seven hours later: the
+    # build is a full rebuild and therefore idempotent, so a second run that
+    # finds nothing new simply redeploys the same dataset. One dropped run
+    # then costs nothing instead of costing a day.
+    - cron: "23 19 * * *"
+    - cron: "47 2 * * *"
   workflow_dispatch:
     inputs:
       silo_full:
