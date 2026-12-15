@@ -363,6 +363,40 @@ def load_silo_history(path: str, station: str, trailing_days: int,
     return merged
 
 
+def trim_trailing_lta(df: pd.DataFrame, notes: list[str]) -> pd.DataFrame:
+    """Drop trailing days whose maximum temperature rests on a long-term
+    average rather than on any observation.
+
+    SILO publishes the most recent day with source code 75 for maximum
+    temperature, because the Bureau's figure has not arrived yet, and replaces
+    it the next day. Left in, the current season's leading point is a
+    climatological guess that can be a dozen degrees out on a hot day.
+
+    Only a trailing run is removed. A code 75 in the body of the record stays:
+    nothing better exists for it and no revision is coming.
+    """
+    if not config.SILO_TRIM_TRAILING_LTA or "tmax_source" not in df:
+        return df
+    lta = df["tmax_source"].eq(config.SILO_LONG_TERM_AVERAGE_CODE)
+    if not lta.any():
+        return df
+    good = (~lta).to_numpy().nonzero()[0]
+    if not len(good):
+        return df
+    last = good[-1]
+    if last == len(df) - 1:
+        return df                       # nothing trailing to trim
+    dropped = df.index[last + 1:]
+    notes.append(
+        f"The SILO source is trimmed to {df.index[last].date()}: "
+        f"{len(dropped)} later day(s) carried a maximum temperature "
+        f"interpolated from long-term averages rather than observations, "
+        f"which SILO revises once the Bureau's figure arrives.")
+    log.info("SILO: trimmed %d trailing long-term-average day(s) after %s",
+             len(dropped), df.index[last].date())
+    return df.iloc[:last + 1]
+
+
 def silo_series(root: str, trailing_days: int, full: bool,
                 notes: list[str]) -> dict[str, pd.DataFrame]:
     """Fetch both SILO stations and splice them at the same date as the Bureau
@@ -400,6 +434,8 @@ def silo_series(root: str, trailing_days: int, full: bool,
             f"Tmin within 0.136 \u00b0C (r=0.9963), and season degree-day "
             f"totals within 0.38%.")
         log.warning("SILO: only station %s available", only)
+
+    patched = trim_trailing_lta(patched, notes)
 
     observed = patched.copy()
     for var in VARS:

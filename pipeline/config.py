@@ -102,6 +102,23 @@ SILO_TRAILING_DAYS = 60
 # Everything else (13, 15, 25, 26, 35, 75) is deaccumulated or interpolated.
 SILO_OBSERVED_CODES = {0, 1}
 
+# Source code 75 means the value was interpolated from long-term averages
+# rather than from any observation. SILO uses it for the most recent day,
+# where the Bureau's maximum temperature has not yet arrived, and replaces it
+# the following day once real data lands.
+#
+# Measured on this record: 13 Dec 2026 was first published as 25.9 degC
+# (code 75) and revised the next day to 38.2 degC (code 25). A 12.3 degC
+# revision, worth about 6 degree days on that one day.
+#
+# So the series is trimmed back to the last day whose maximum temperature does
+# not rest on a long-term average. The current season then ends a day earlier
+# and is right, rather than ending today and being a guess. Only a trailing
+# run is trimmed; a code 75 in the middle of the record is left alone, because
+# there is nothing better to put there and no revision coming.
+SILO_LONG_TERM_AVERAGE_CODE = 75
+SILO_TRIM_TRAILING_LTA = True
+
 # ---------------------------------------------------------------- outputs ---
 # Fixed y-axis tops, so the curves stay comparable as the comparison vintage
 # changes rather than the axis rescaling under them. Values above the top are
