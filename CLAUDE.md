@@ -140,11 +140,15 @@ interquartile range instead of its median would get closer to equal. Not done.
 
 ---
 
+## Settled — do not "fix"
+
+- **Two baselines on one page, deliberately.** The stat tiles report against the
+  full 51-year mean; the chart band is the 1997–2026 normal. The tile answers
+  "against the whole record", the band answers "against the current climate".
+  Decided 2026-12-19. Leave it.
+
 ## Open items
 
-- **Two baselines on one page.** The stat tiles still read "vs 51-year mean"
-  while the chart band is the 1997–2026 normal. Introduced 2026-12-19. Should be
-  aligned; moves the headline number, so Brian decides.
 - Interquartile instead of median normalising for **Both**.
 - A mean line inside the band, as well as the shaded range.
 - Per-site elevation correction, and adding Maipenrai / Murrumbateman / Wamboin
