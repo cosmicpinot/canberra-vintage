@@ -35,6 +35,19 @@ GROW_END_MONTH, GROW_END_DAY = 5, 30       # 30 May
 # Australian vintage convention: 1 Jul 2026 .. 30 Jun 2027 is season 2027.
 SEASON_START_MONTH = 7
 FIRST_SEASON = 1976        # first vintage of interest
+
+# --- normal range and track similarity -----------------------------------
+# Per-slot mean and standard deviation of the accumulation curves are taken
+# over the most recent complete seasons, not the whole record. The record
+# warms by roughly 5 degree days per year, so a band drawn from all seasons
+# since 1976 sits well below the current normal and most modern vintages fall
+# outside it. Set to 0 to use every complete season.
+CLIMATOLOGY_SEASONS = 30
+# Added to each slot's standard deviation before dividing, so that early
+# spring, where the spread is a fraction of a degree day, cannot dominate the
+# track distance. Before 1 September the spread is exactly zero, but so is the
+# gap, so those slots contribute nothing either way.
+SIGMA_SOFTEN = 1.0
 # Last season is derived from the data, not fixed here.
 
 # Both accumulation curves are plotted across the whole season, 1 Jul .. 30 Jun.

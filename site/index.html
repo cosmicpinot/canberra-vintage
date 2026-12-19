@@ -18,6 +18,7 @@
     --series-cur: #257de0;   /* current season   - categorical slot 1 */
     --series-cmp: #f47230;   /* comparison season - categorical slot 2 */
     --context: rgba(102,102,102,0.085);
+    --climband: rgba(102,102,102,0.17);
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) .viz-root {
@@ -30,8 +31,8 @@
       --axis: #474747;
       --border: rgba(255,255,255,0.10);
       --series-cur: #338ced;
-      --series-cmp: #e76624;
-      --context: rgba(156,156,156,0.10);
+      --series-cmp: #e76624;      --context: rgba(156,156,156,0.10);
+      --climband: rgba(156,156,156,0.19);
     }
   }
   :root[data-theme="dark"] .viz-root {
@@ -46,6 +47,7 @@
     --series-cur: #338ced;
     --series-cmp: #e76624;
     --context: rgba(156,156,156,0.10);
+    --climband: rgba(156,156,156,0.19);
   }
 
   * { box-sizing: border-box; }
@@ -109,6 +111,7 @@
   .line--cur { stroke: var(--series-cur); }
   .line--cmp { stroke: var(--series-cmp); }
   .winband { fill: var(--context); }
+  .climband { fill: var(--climband); stroke: none; }
   .cursor { stroke: var(--text-secondary); stroke-width: 1; stroke-opacity: .55; }
   .dot { r: 4.5; stroke: var(--surface-1); stroke-width: 2; }
   .legend { display: flex; gap: 20px; flex-wrap: wrap; font-size: 13px;
@@ -123,6 +126,9 @@
              border-radius: 7px; overflow: hidden; }
   .segbtns button { border: 0; border-radius: 0; background: var(--surface-1); padding: 7px 13px; }
   .segbtns button + button { border-left: 1px solid var(--axis); }
+  .simmodes { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+  .simgrp { display: flex; flex-direction: column; gap: 5px; }
+  .simlab { font-size: 12px; color: var(--text-secondary); }
   .segbtns button[aria-pressed="true"] { background: var(--series-cur); color: #fff; }
   .simlist { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
              gap: 10px; margin-top: 12px; }
@@ -239,10 +245,18 @@
           <h2>Five most similar vintages</h2>
           <p class="note" id="simNote"></p>
         </div>
-        <div class="segbtns" id="simMode" role="group" aria-label="Similarity basis">
-          <button data-mode="dd" aria-pressed="true">Degree days</button>
-          <button data-mode="rain" aria-pressed="false">Rainfall</button>
-          <button data-mode="both" aria-pressed="false">Both 50/50</button>
+        <div class="simmodes" id="simMode" role="group" aria-label="Similarity basis">
+          <span class="simgrp"><span class="simlab">Closest today</span>
+            <span class="segbtns">
+              <button data-mode="dd" aria-pressed="true">Degree days</button>
+              <button data-mode="rain" aria-pressed="false">Rainfall</button>
+            </span></span>
+          <span class="simgrp"><span class="simlab">Closest by track</span>
+            <span class="segbtns">
+              <button data-mode="track_dd" aria-pressed="false">Degree days</button>
+              <button data-mode="track_rain" aria-pressed="false">Rainfall</button>
+              <button data-mode="track_both" aria-pressed="false">Both</button>
+            </span></span>
         </div>
       </div>
       <div class="simlist" id="simList"></div>
@@ -329,41 +343,86 @@ const valueAt = (year, field, slot) => {
 // ===========================================================================
 // similarity
 //
-// Distance is measured on the accumulated value at the chosen slot, which is
-// what was asked for: "closest year to the value of this year on the day in
-// question".
+// Two families, five modes.
 //
-// Degree days and millimetres are not commensurable, so the 50/50 mode cannot
-// simply add them. Each distance is first divided by the across-season
-// standard deviation of that quantity *at that same slot*, which puts both on
-// a common "how unusual is this gap" scale, and the two are then averaged with
-// equal weight.
+// "Closest today" (dd, rain) ranks on the gap in the accumulated value at the
+// selected slot alone. That is the original question: closest year to this
+// year's value on the day in question.
+//
+// "Closest by track" (track_dd, track_rain, track_both) ranks on how closely
+// a past vintage has followed this one over the whole season to that date: a
+// standardised Euclidean distance between the two accumulation curves,
+//
+//     D = SUM over slots 0..slot of [ (past - current) / (sd + soften) ]^2
+//
+// where sd is the across-vintage standard deviation of the accumulation at
+// that slot, from the recent-seasons climatology in the dataset. Scaling by
+// sd stops a 2 degree-day gap in early September counting as heavily as a
+// 200 degree-day gap in autumn. The softening constant keeps the first weeks
+// of September from dominating, where sd is a fraction of a degree day;
+// before 1 September sd is exactly zero, but the gap is zero too, so those
+// slots contribute nothing either way.
+//
+// track_both adds the two sums after dividing each by its median across
+// vintages, so that neither quantity leads simply by having the wider spread.
+//
+// This is not a chi-square. Consecutive points on an accumulation curve are
+// almost perfectly correlated, so the sum carries far fewer independent
+// pieces of information than it has terms. It is used only to rank.
 // ===========================================================================
 function similar(mode, slot, n = 5) {
-  const cur = {
-    dd:   valueAt(curYear(), "cum_dd", slot),
-    rain: valueAt(curYear(), "cum_rain", slot),
-  };
+  const curY = String(curYear());
+  const curDD   = valueAt(curYear(), "cum_dd", slot);
+  const curRain = valueAt(curYear(), "cum_rain", slot);
   const years = compareYears().filter(
     y => valueAt(y, "cum_dd", slot) !== null && valueAt(y, "cum_rain", slot) !== null
   );
-  if (cur.dd === null || cur.rain === null || !years.length) return [];
+  if (curDD === null || curRain === null || !years.length) return [];
 
-  const sd = field => {
-    const xs = years.map(y => valueAt(y, field, slot));
-    const m = xs.reduce((a, b) => a + b, 0) / xs.length;
-    const v = xs.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, xs.length - 1);
-    return Math.sqrt(v) || 1;
+  const gap = y => ({
+    dDD:   Math.abs(valueAt(y, "cum_dd", slot)   - curDD),
+    dRain: Math.abs(valueAt(y, "cum_rain", slot) - curRain),
+  });
+
+  if (mode === "dd" || mode === "rain") {
+    const key = mode === "dd" ? "dDD" : "dRain";
+    return years
+      .map(y => { const g = gap(y); return { year: y, score: g[key], ...g }; })
+      .sort((a, b) => a.score - b.score)
+      .slice(0, n);
+  }
+
+  const clim = seriesMeta().climatology;
+  if (!clim || !clim.n) return [];
+  const soften = clim.sigma_soften ?? 1;
+
+  const distance = field => {
+    const sd = clim[field].sd, cur = seasons()[curY][field], out = {};
+    years.forEach(y => {
+      const past = seasons()[String(y)][field];
+      let acc = 0;
+      for (let i = 0; i <= slot; i++) {
+        if (past[i] === null || cur[i] === null) continue;
+        const z = (past[i] - cur[i]) / (sd[i] + soften);
+        acc += z * z;
+      }
+      out[y] = acc;
+    });
+    return out;
   };
-  const sdDD = sd("cum_dd"), sdRain = sd("cum_rain");
+  const tDD = distance("cum_dd"), tRain = distance("cum_rain");
+  const median = o => {
+    const v = years.map(y => o[y]).sort((a, b) => a - b), h = v.length >> 1;
+    return (v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2) || 1;
+  };
+  const mDD = median(tDD), mRain = median(tRain);
 
   return years.map(y => {
-    const dDD   = Math.abs(valueAt(y, "cum_dd", slot)   - cur.dd);
-    const dRain = Math.abs(valueAt(y, "cum_rain", slot) - cur.rain);
-    const score = mode === "dd"   ? dDD / sdDD
-                : mode === "rain" ? dRain / sdRain
-                : 0.5 * (dDD / sdDD) + 0.5 * (dRain / sdRain);
-    return { year: y, score, dDD, dRain };
+    const g = gap(y);
+    const score = mode === "track_dd"   ? tDD[y]
+                : mode === "track_rain" ? tRain[y]
+                : tDD[y] / mDD + tRain[y] / mRain;
+    return { year: y, score, ...g };
   })
   .sort((a, b) => a.score - b.score)
   .slice(0, n);
@@ -425,6 +484,22 @@ function drawChart(svgId, field, unit, dp) {
     parts.push(`<rect class="winband" x="${x(sep).toFixed(1)}" y="${PAD.t}" `
       + `width="${(x(endSlot) - x(sep)).toFixed(1)}" `
       + `height="${H - PAD.t - PAD.b}"></rect>`);
+  }
+
+  // Normal range: mean +/- 1 sd of the recent seasons at each slot, drawn
+  // behind grid and series. The lower edge is clamped at zero, because early
+  // in the season the spread exceeds the mean for both quantities.
+  const clim = (seriesMeta().climatology || {})[field];
+  if (clim && clim.mean && clim.mean.length === n) {
+    let band = "";
+    clim.mean.forEach((mv, i) => {
+      band += (i ? "L" : "M") + x(i).toFixed(1) + " " + y(mv + clim.sd[i]).toFixed(1) + " ";
+    });
+    for (let i = n - 1; i >= 0; i--) {
+      band += "L" + x(i).toFixed(1) + " "
+            + y(Math.max(0, clim.mean[i] - clim.sd[i])).toFixed(1) + " ";
+    }
+    parts.push(`<path class="climband" d="${band}Z"></path>`);
   }
 
   // horizontal hairline grid + y ticks
@@ -547,29 +622,52 @@ function renderLegends() {
     `<span><i style="background:var(--series-cur)"></i>Vintage ${curYear()} (current)</span>`
     + (S.cmpYear ? `<span><i style="background:var(--series-cmp)"></i>Vintage ${S.cmpYear}</span>` : "")
     + extra;
+  const cl = seriesMeta().climatology;
+  const bandKey = cl && cl.n
+    ? `<span><i style="background:var(--climband)"></i>Normal range `
+      + `(mean ± 1 sd, ${cl.seasons[0]}–${cl.seasons[1]})</span>`
+    : "";
   l("legendDD", `<span><i style="background:var(--context)"></i>Growing window `
-    + `(${meta().grow_window})</span>`);
-  l("legendRain", "");
+    + `(${meta().grow_window})</span>` + bandKey);
+  l("legendRain", bandKey);
 }
 
 function renderSimilar() {
   const hits = similar(S.simMode, S.slot);
   const lbl = meta().slot_labels[S.slot];
-  const basis = { dd: "degree days", rain: "rainfall",
-                  both: "degree days and rainfall, weighted equally" }[S.simMode];
-  document.getElementById("simNote").textContent =
-    `Closest to vintage ${curYear()} as at ${lbl}, on ${basis}.`
-    + (S.simMode === "both"
-       ? " Each gap is divided by its across-vintage standard deviation at this date before averaging, because degree days and millimetres cannot be added directly."
-       : "");
+  const TODAY = { dd: "degree days", rain: "rainfall" };
+  const TRACK = { track_dd: "degree days", track_rain: "rainfall",
+                  track_both: "degree days and rainfall together" };
+  const cl = seriesMeta().climatology;
+  const span = cl && cl.n ? `${cl.seasons[0]}–${cl.seasons[1]}` : "";
+  document.getElementById("simNote").textContent = TODAY[S.simMode]
+    ? `Closest to vintage ${curYear()} by ${TODAY[S.simMode]} accumulated to ${lbl}, `
+      + `on that date alone.`
+    : `Closest to vintage ${curYear()} by ${TRACK[S.simMode]} across the whole season `
+      + `so far, 1 July to ${lbl}, rather than on that date alone. Each day's gap is `
+      + `divided by the ${span} standard deviation for that day before squaring and `
+      + `summing`
+      + (S.simMode === "track_both"
+         ? `, and the two totals are each divided by their median across vintages so `
+           + `that neither leads by having the wider spread.`
+         : `.`);
 
-  document.getElementById("simList").innerHTML = hits.length
-    ? hits.map(h => `<button class="sim" data-year="${h.year}" `
+  // Before 1 September no season has accrued a degree day, so every vintage
+  // scores identically on a degree-day basis and the ranking would be an
+  // arbitrary list in year order. Say so rather than show it.
+  const tied = hits.length > 1 && hits.every(h => h.score === hits[0].score);
+  document.getElementById("simList").innerHTML =
+    !hits.length
+      ? `<p class="note">No comparison vintage has data at this date.</p>`
+    : tied
+      ? `<p class="note">Every vintage is identical on this basis at ${lbl}, so there `
+        + `is nothing to rank. Degree days accrue only from 1 September. Choose a date `
+        + `inside the growing window, or rank on rainfall.</p>`
+    : hits.map(h => `<button class="sim" data-year="${h.year}" `
         + `aria-pressed="${h.year === S.cmpYear}">`
         + `<div class="y">${h.year}</div>`
         + `<div class="m">${h.dDD.toFixed(0)} °C·d · ${h.dRain.toFixed(0)} mm apart</div>`
-        + `</button>`).join("")
-    : `<p class="note">No comparison vintage has data at this date.</p>`;
+        + `</button>`).join("");
 
   document.querySelectorAll(".sim").forEach(b =>
     b.addEventListener("click", () => {
@@ -642,6 +740,31 @@ function renderMethods() {
   const monthly = v => Object.entries(off[v] || {})
     .map(([k, x]) => `${MONTH[Number(k)]} ${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`)
     .join(", ");
+  const CL = seriesMeta().climatology || {};
+  const climSection = !CL.n ? "" : `
+  <h3>Normal range and similar vintages</h3>
+  <p>The grey band on both charts is the mean ± 1 standard deviation of the accumulated
+     value at each date, over the ${CL.n} completed seasons
+     ${CL.seasons[0]}–${CL.seasons[1]}, not the whole record. Season degree-day totals
+     rise by roughly 5 °C·d per year across this record, so a band drawn from every
+     season since ${m.first_season} sits well below the current normal and a large share
+     of recent vintages fall outside it. The lower edge is clamped at zero on the dates
+     where the spread exceeds the mean, which happens early in the season.</p>
+  <p><strong>Closest today</strong> ranks past vintages by the gap in the accumulated
+     value on the selected date alone. <strong>Closest by track</strong> ranks them by how
+     closely the curve has followed this vintage from 1 July to that date:
+     <code>Σ [(past − current) / (sd + ${CL.sigma_soften})]²</code> summed over every day
+     up to the date, separately for degree days and for rainfall. Dividing by that day's
+     standard deviation stops a small gap in early September counting as heavily as a
+     large one in autumn; the added ${CL.sigma_soften} keeps the first days of the
+     growing window, where the spread is a fraction of a degree day, from dominating.
+     Before 1 September the spread is zero, but so is the gap, so those days contribute
+     nothing. <strong>Both</strong> divides each sum by its median across vintages before
+     adding them, so neither quantity leads simply by having the wider spread.</p>
+  <p>This measure is not a χ² statistic and no significance should be read into its
+     value. Consecutive points on an accumulation curve are almost perfectly correlated,
+     so the sum holds far fewer independent pieces of information than it has terms. It
+     is used only to put vintages in order.</p>`;
 
   document.getElementById("methods").innerHTML = `
   <h3>Degree days</h3>
@@ -661,6 +784,8 @@ function renderMethods() {
      given date is always compared against the same date in another year rather than
      against the same ordinal day. In a non-leap season the 29 February slot carries the
      running total forward unchanged.</p>
+
+  ${climSection}
 
   <h3>Stations and the splice</h3>
   <p>Bureau of Meteorology station ${m.station_old} (Canberra Airport Comparison,

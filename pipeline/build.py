@@ -328,6 +328,34 @@ SERIES_META = {
 }
 
 
+def climatology(seasons: dict, current: int, n_years: int) -> dict:
+    """Per-slot mean and standard deviation of the accumulation curves.
+
+    Taken over the most recent ``n_years`` complete seasons, excluding the
+    current one. The front end draws mean +/- sd as a background band and
+    reuses sd as the per-slot scale of the track-distance similarity.
+    """
+    by_year = {int(k): v for k, v in seasons.items()}
+    done = sorted(y for y, s in by_year.items()
+                  if y != current and s.get("complete"))
+    used = done[-n_years:] if n_years else done
+    out = {
+        "seasons": [used[0], used[-1]] if used else [],
+        "n": len(used),
+        "sigma_soften": config.SIGMA_SOFTEN,
+    }
+    for field in ("cum_dd", "cum_rain"):
+        if len(used) < 2:
+            out[field] = {"mean": [], "sd": []}
+            continue
+        m = np.array([by_year[y][field] for y in used], dtype=float)
+        out[field] = {
+            "mean": [round(float(v), 1) for v in m.mean(axis=0)],
+            "sd": [round(float(v), 1) for v in m.std(axis=0, ddof=1)],
+        }
+    return out
+
+
 def load_silo_history(path: str, station: str, trailing_days: int,
                       full: bool) -> pd.DataFrame | None:
     """Keep a committed SILO history per station and refresh only a trailing
@@ -552,6 +580,8 @@ def main(argv=None) -> int:
             "last_data_date": last_data.strftime("%Y-%m-%d"),
             "current_season": current,
             "n_seasons": len(seasons),
+            "climatology": climatology(seasons, current,
+                                       config.CLIMATOLOGY_SEASONS),
         })
         out["meta"]["series"][name] = meta
         stale = (dt.date.today() - last_data.date()).days
