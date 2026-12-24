@@ -18750,7 +18750,7 @@ date,tmax,tmax_source,tmin,tmin_source,rain,rain_source,tmax_observed,tmin_obser
 2026-10-29,23.8,25,2.1,25,0.0,25,False,False,False,070014
 2026-10-30,25.0,25,6.8,25,0.0,25,False,False,False,070014
 2026-10-31,23.9,25,8.0,25,0.0,25,False,False,False,070014
-2026-11-01,23.3,25,8.9,25,8.4,25,False,False,False,070014
+2026-11-01,23.3,25,8.9,25,8.5,25,False,False,False,070014
 2026-11-02,24.2,25,8.0,25,0.2,25,False,False,False,070014
 2026-11-03,24.2,25,12.3,25,6.4,25,False,False,False,070014
 2026-11-04,23.9,25,9.4,25,1.6,25,False,False,False,070014
@@ -18764,13 +18764,13 @@ date,tmax,tmax_source,tmin,tmin_source,rain,rain_source,tmax_observed,tmin_obser
 2026-11-12,27.5,25,7.5,25,0.0,25,False,False,False,070014
 2026-11-13,27.9,25,10.4,25,0.0,25,False,False,False,070014
 2026-11-14,25.9,25,14.9,25,0.6,25,False,False,False,070014
-2026-11-15,24.3,25,14.5,25,7.4,25,False,False,False,070014
+2026-11-15,24.3,25,14.5,25,7.5,25,False,False,False,070014
 2026-11-16,20.3,25,8.6,25,1.2,25,False,False,False,070014
 2026-11-17,25.2,25,4.6,25,0.2,25,False,False,False,070014
 2026-11-18,28.0,25,8.4,25,0.0,25,False,False,False,070014
 2026-11-19,29.0,25,12.1,25,0.0,25,False,False,False,070014
 2026-11-20,23.7,25,16.4,25,3.3,25,False,False,False,070014
-2026-11-21,27.9,25,14.9,25,13.3,25,False,False,False,070014
+2026-11-21,27.9,25,14.9,25,13.4,25,False,False,False,070014
 2026-11-22,30.1,25,13.7,25,0.0,25,False,False,False,070014
 2026-11-23,27.6,25,17.3,25,1.5,25,False,False,False,070014
 2026-11-24,25.4,25,8.7,25,0.2,25,False,False,False,070014
@@ -18778,8 +18778,8 @@ date,tmax,tmax_source,tmin,tmin_source,rain,rain_source,tmax_observed,tmin_obser
 2026-11-26,25.1,25,12.8,25,0.0,25,False,False,False,070014
 2026-11-27,29.0,25,14.4,25,0.0,25,False,False,False,070014
 2026-11-28,25.2,25,17.0,25,0.7,25,False,False,False,070014
-2026-11-29,22.5,25,14.1,25,19.8,25,False,False,False,070014
-2026-11-30,23.5,25,8.9,25,0.5,25,False,False,False,070014
+2026-11-29,22.5,25,14.1,25,20.0,25,False,False,False,070014
+2026-11-30,23.5,25,8.9,25,0.0,25,False,False,False,070014
 2026-12-01,26.2,25,12.3,25,0.0,25,False,False,False,070014
 2026-12-02,30.6,25,9.0,25,0.0,25,False,False,False,070014
 2026-12-03,33.9,25,9.1,25,0.0,25,False,False,False,070014
@@ -18800,6 +18800,7 @@ date,tmax,tmax_source,tmin,tmin_source,rain,rain_source,tmax_observed,tmin_obser
 2026-12-18,25.4,25,14.8,25,0.0,25,False,False,False,070014
 2026-12-19,24.0,25,14.9,25,0.0,25,False,False,False,070014
 2026-12-20,30.2,25,8.4,25,0.0,25,False,False,False,070014
-2026-12-21,34.3,25,12.3,25,0.0,25,False,False,False,070014
+2026-12-21,34.2,25,12.3,25,0.0,25,False,False,False,070014
 2026-12-22,35.4,25,12.5,25,0.0,25,False,False,False,070014
-2026-12-23,27.6,75,15.5,25,0.0,25,False,False,False,070014
+2026-12-23,31.4,25,15.5,25,0.0,25,False,False,False,070014
+2026-12-24,27.3,75,11.2,25,21.3,25,False,False,False,070014
